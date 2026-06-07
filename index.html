@@ -1,0 +1,1729 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+      <!-- DeepSeek -->
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Plaga de Tucura - Región Agrícola</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Leaflet Draw CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+
+    <style>
+        :root {
+            --bg-dark: #1a1f1a;
+            --bg-panel: #1e2a1e;
+            --bg-card: #243024;
+            --texto: #e0e8d8;
+            --texto-sec: #b0bca0;
+            --acento: #6db33f;
+            --alerta: #e63946;
+            --alerta-bg: #3d1518;
+            --dorado: #d4a843;
+            --borde: #3a4a3a;
+            --temp-color: #e8893a;
+            --hum-color: #4da6d9;
+            --suelo-color: #b8864e;
+            --precip-color: #6baed6;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+            background: #0d140d;
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            color: var(--texto);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* ---- MAPA (70%) ---- */
+        #mapa {
+            flex: 0 0 70%;
+            height: 100vh;
+            position: relative;
+            z-index: 1;
+            border-right: 3px solid var(--borde);
+        }
+
+        #mapa .leaflet-draw-toolbar {
+            margin-top: 6px;
+            margin-left: 6px;
+        }
+
+        /* Personalización de la barra de dibujo */
+        .leaflet-draw-toolbar a {
+            background-color: var(--bg-card) !important;
+            border-color: var(--borde) !important;
+            color: var(--texto) !important;
+        }
+        .leaflet-draw-toolbar a:hover {
+            background-color: #3a503a !important;
+        }
+        .leaflet-draw-actions {
+            background-color: var(--bg-card) !important;
+        }
+        .leaflet-draw-actions a {
+            background-color: var(--bg-card) !important;
+            color: var(--texto) !important;
+        }
+        .leaflet-draw-actions a:hover {
+            background-color: #4a604a !important;
+        }
+
+        /* ---- DASHBOARD (30%) ---- */
+        #dashboard {
+            flex: 0 0 30%;
+            height: 100vh;
+            overflow-y: auto;
+            overflow-x: hidden;
+            background: var(--bg-dark);
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 2;
+            transition: border-color 0.4s;
+            border-left: 3px solid transparent;
+            scrollbar-width: thin;
+            scrollbar-color: #3a4a3a #1a1f1a;
+        }
+
+        #dashboard::-webkit-scrollbar {
+            width: 6px;
+        }
+        #dashboard::-webkit-scrollbar-track {
+            background: #1a1f1a;
+        }
+        #dashboard::-webkit-scrollbar-thumb {
+            background: #3a4a3a;
+            border-radius: 3px;
+        }
+
+        #dashboard.alarma-activa {
+            border-left: 3px solid var(--alerta);
+            animation: parpadeo-borde 0.7s ease-in-out infinite;
+        }
+
+        @keyframes parpadeo-borde {
+            0%,
+            100% {
+                border-left-color: var(--alerta);
+                box-shadow: inset 0 0 30px rgba(230, 57, 70, 0.25);
+            }
+            50% {
+                border-left-color: transparent;
+                box-shadow: inset 0 0 60px rgba(230, 57, 70, 0.55);
+            }
+        }
+
+        /* ---- TARJETAS ---- */
+        .tarjeta {
+            background: var(--bg-card);
+            border: 1px solid var(--borde);
+            border-radius: 10px;
+            padding: 12px 14px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+
+        .tarjeta h3 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--acento);
+            margin-bottom: 8px;
+            border-bottom: 1px solid var(--borde);
+            padding-bottom: 5px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .tarjeta h3 .icono {
+            font-size: 1.1rem;
+        }
+
+        /* Reloj del juego */
+        #reloj-juego {
+            text-align: center;
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: var(--dorado);
+            font-variant-numeric: tabular-nums;
+            font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+        }
+        #reloj-juego .dia {
+            font-size: 0.8rem;
+            display: block;
+            color: var(--texto-sec);
+            letter-spacing: 0.02em;
+        }
+
+        /* Estaciones */
+        .estacion-mini {
+            background: #1a241a;
+            border-radius: 8px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            border-left: 3px solid var(--acento);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px 8px;
+            font-size: 0.78rem;
+        }
+        .estacion-mini .nombre-est {
+            grid-column: 1 / -1;
+            font-weight: 700;
+            color: var(--dorado);
+            font-size: 0.82rem;
+            margin-bottom: 2px;
+        }
+        .estacion-mini .metrica {
+            display: flex;
+            justify-content: space-between;
+            color: var(--texto-sec);
+        }
+        .estacion-mini .metrica span {
+            color: var(--texto);
+            font-weight: 600;
+        }
+        .metrica.temp span {
+            color: var(--temp-color);
+        }
+        .metrica.hr span {
+            color: var(--hum-color);
+        }
+        .metrica.hs span {
+            color: var(--suelo-color);
+        }
+        .metrica.pp span {
+            color: var(--precip-color);
+        }
+
+        /* Monitor satelital */
+        #monitor-satelital {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        #canvas-satelite-dashboard {
+            border: 2px solid var(--borde);
+            border-radius: 6px;
+            image-rendering: pixelated;
+            width: 150px;
+            height: 150px;
+            background: #0a0f0a;
+        }
+
+        /* Estado de plaga / alerta */
+        #estado-plaga {
+            text-align: center;
+            font-weight: 700;
+            font-size: 0.95rem;
+            padding: 8px;
+            border-radius: 6px;
+            transition: background 0.3s, color 0.3s;
+        }
+        #estado-plaga.inactivo {
+            background: #1a301a;
+            color: #7dbf7d;
+        }
+        #estado-plaga.alerta {
+            background: var(--alerta-bg);
+            color: #ff6b6b;
+            animation: parpadeo-texto 0.8s ease-in-out infinite;
+        }
+        @keyframes parpadeo-texto {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        /* Recursos */
+        .recurso-fila {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px dotted #2a352a;
+            font-size: 0.85rem;
+        }
+        .recurso-fila .valor {
+            font-weight: 700;
+            color: var(--dorado);
+        }
+
+        /* Barra de salud */
+        .barra-contenedor {
+            background: #2a1a1a;
+            border-radius: 20px;
+            height: 18px;
+            overflow: hidden;
+            border: 1px solid #4a2a2a;
+            margin-top: 4px;
+        }
+        .barra-relleno {
+            height: 100%;
+            background: linear-gradient(90deg, #c0392b, #e67e22, #f1c40f, #2ecc71);
+            border-radius: 20px;
+            transition: width 0.5s ease;
+            width: 100%;
+        }
+
+        /* Botones */
+        .boton {
+            display: block;
+            width: 100%;
+            padding: 10px 12px;
+            margin: 4px 0;
+            border: 2px solid var(--borde);
+            border-radius: 8px;
+            background: var(--bg-card);
+            color: var(--texto);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            letter-spacing: 0.03em;
+            text-align: center;
+        }
+        .boton:hover:not(:disabled) {
+            background: #3a503a;
+            border-color: var(--acento);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+        .boton:active:not(:disabled) {
+            transform: scale(0.97);
+            transition: transform 0.08s;
+        }
+        .boton:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            filter: grayscale(40%);
+        }
+        .boton.alerta-btn {
+            background: #4a1a1a;
+            border-color: #8b0000;
+            color: #ff6b6b;
+        }
+        .boton.alerta-btn:hover:not(:disabled) {
+            background: #6b1a1a;
+            border-color: #ff4444;
+        }
+        .boton.pausa-btn {
+            background: #2a2a3a;
+            border-color: #4a4a6a;
+            color: #aaaacc;
+        }
+        .boton.pausa-btn:hover:not(:disabled) {
+            background: #3a3a5a;
+            border-color: #6a6acc;
+        }
+
+        /* Pantalla de Game Over / Victoria */
+        .overlay-fin {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .overlay-fin.visible {
+            display: flex;
+        }
+        .overlay-fin h2 {
+            font-size: 3rem;
+            color: #fff;
+            text-shadow: 0 0 40px rgba(255, 100, 100, 0.8);
+            letter-spacing: 0.1em;
+        }
+        .overlay-fin .puntaje {
+            font-size: 2rem;
+            color: var(--dorado);
+        }
+        .overlay-fin .boton {
+            width: auto;
+            padding: 14px 40px;
+            font-size: 1.1rem;
+        }
+
+        /* Responsivo: en pantallas pequeñas, el dashboard va abajo */
+        @media (max-width: 900px) {
+            body {
+                flex-direction: column;
+            }
+            #mapa {
+                flex: 0 0 55%;
+                width: 100%;
+                border-right: none;
+                border-bottom: 3px solid var(--borde);
+            }
+            #dashboard {
+                flex: 0 0 45%;
+                width: 100%;
+                flex-direction: row;
+                flex-wrap: wrap;
+                gap: 6px;
+                padding: 6px 8px;
+                overflow-y: auto;
+                border-left: none;
+            }
+            .tarjeta {
+                flex: 1 1 140px;
+                min-width: 130px;
+                padding: 8px 10px;
+                font-size: 0.7rem;
+            }
+            #canvas-satelite-dashboard {
+                width: 80px;
+                height: 80px;
+            }
+            #reloj-juego {
+                font-size: 1.1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ==================== MAPA ==================== -->
+    <div id="mapa"></div>
+
+    <!-- ==================== DASHBOARD ==================== -->
+    <div id="dashboard">
+        <!-- Reloj del juego -->
+        <div class="tarjeta" id="tarjeta-reloj">
+            <h3><span class="icono">🕐</span> Reloj del Juego</h3>
+            <div id="reloj-juego">
+                <span class="dia">Día <span id="dia-juego">1</span></span>
+                <span id="hora-juego">00:00</span>
+            </div>
+        </div>
+
+        <!-- Estaciones meteorológicas -->
+        <div class="tarjeta" id="tarjeta-estaciones">
+            <h3><span class="icono">🌡️</span> Estaciones Meteorológicas</h3>
+            <div id="contenedor-estaciones">
+                <!-- Se llena dinámicamente -->
+            </div>
+        </div>
+
+        <!-- Evapotranspiración -->
+        <div class="tarjeta">
+            <h3><span class="icono">💧</span> Evapotranspiración Promedio</h3>
+            <div style="text-align:center;font-size:1.4rem;font-weight:700;color:#4da6d9;" id="et-promedio">0.00</div>
+            <div style="text-align:center;font-size:0.7rem;color:var(--texto-sec);">mm/día (escala simulada)</div>
+        </div>
+
+        <!-- Monitor satelital -->
+        <div class="tarjeta" id="tarjeta-satelite">
+            <h3><span class="icono">🛰️</span> Imagen Satelital (NDVI)</h3>
+            <div id="monitor-satelital">
+                <canvas id="canvas-satelite-dashboard" width="150" height="150"></canvas>
+                <span style="font-size:0.7rem;color:var(--texto-sec);" id="ultima-actualizacion-satelite">Última: --</span>
+            </div>
+        </div>
+
+        <!-- Estado de la plaga -->
+        <div class="tarjeta" id="tarjeta-plaga">
+            <h3><span class="icono">🦗</span> Estado de la Plaga</h3>
+            <div id="estado-plaga" class="inactivo">⚠️ Inactiva - Monitoreando</div>
+            <div style="text-align:center;font-size:0.75rem;color:var(--texto-sec);margin-top:4px;" id="info-condiciones">
+                Condiciones no alcanzadas
+            </div>
+        </div>
+
+        <!-- Recursos -->
+        <div class="tarjeta" id="tarjeta-recursos">
+            <h3><span class="icono">📦</span> Recursos</h3>
+            <div class="recurso-fila"><span>💧 Plaguicida:</span> <span class="valor" id="res-plaguicida">50 L</span></div>
+            <div class="recurso-fila"><span>💰 Presupuesto:</span> <span class="valor" id="res-presupuesto">$1000</span></div>
+            <div class="recurso-fila"><span>🌾 Puntuación:</span> <span class="valor" id="res-puntuacion">0</span></div>
+            <div style="margin-top:6px;">
+                <span style="font-size:0.75rem;color:var(--texto-sec);">Salud general de cultivos:</span>
+                <div class="barra-contenedor">
+                    <div class="barra-relleno" id="barra-salud" style="width:100%;"></div>
+                </div>
+                <span style="font-size:0.7rem;color:var(--texto-sec);" id="porcentaje-salud">100%</span>
+            </div>
+        </div>
+
+        <!-- Controles -->
+        <div class="tarjeta" id="tarjeta-controles">
+            <h3><span class="icono">🎮</span> Controles</h3>
+            <button class="boton" id="btn-satelite" title="Cuesta $100 del presupuesto">🛰️ Solicitar Imagen Satelital</button>
+            <button class="boton alerta-btn" id="btn-fumigar" disabled title="Dibuja un polígono en el mapa primero">💨 Aplicar Plaguicida</button>
+            <button class="boton pausa-btn" id="btn-pausa">⏯️ Pausar Simulación</button>
+            <button class="boton" id="btn-comprar-plaguicida" title="Compra 10L por $150">🛒 Comprar Plaguicida (10L / $150)</button>
+            <div style="font-size:0.7rem;color:var(--texto-sec);margin-top:6px;text-align:center;" id="info-fumigacion">
+                Dibuja un polígono en el mapa para fumigar
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== OVERLAY FIN DEL JUEGO ==================== -->
+    <div class="overlay-fin" id="overlay-fin">
+        <h2 id="titulo-fin">GAME OVER</h2>
+        <div class="puntaje" id="puntaje-final">Puntuación: 0</div>
+        <button class="boton" id="btn-reiniciar" style="font-size:1.2rem;padding:16px 50px;">🔄 Reiniciar Juego</button>
+    </div>
+
+    <!-- Canvas oculto para generar la imagen satelital (matriz NDVI) -->
+    <canvas id="canvas-satelite-oculto" width="80" height="80" style="display:none;"></canvas>
+
+    <!-- ==================== SCRIPTS ==================== -->
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
+    </script>
+    <!-- Leaflet Draw JS -->
+    <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js">
+    </script>
+
+    <script>
+        (function() {
+            // ============================================================
+            //  REFERENCIAS A ELEMENTOS DEL DOM
+            // ============================================================
+            const dashboard = document.getElementById('dashboard');
+            const diaJuegoEl = document.getElementById('dia-juego');
+            const horaJuegoEl = document.getElementById('hora-juego');
+            const contenedorEstaciones = document.getElementById('contenedor-estaciones');
+            const etPromedioEl = document.getElementById('et-promedio');
+            const estadoPlagaEl = document.getElementById('estado-plaga');
+            const infoCondicionesEl = document.getElementById('info-condiciones');
+            const resPlaguicidaEl = document.getElementById('res-plaguicida');
+            const resPresupuestoEl = document.getElementById('res-presupuesto');
+            const resPuntuacionEl = document.getElementById('res-puntuacion');
+            const barraSaludEl = document.getElementById('barra-salud');
+            const porcentajeSaludEl = document.getElementById('porcentaje-salud');
+            const btnSatelite = document.getElementById('btn-satelite');
+            const btnFumigar = document.getElementById('btn-fumigar');
+            const btnPausa = document.getElementById('btn-pausa');
+            const btnComprarPlaguicida = document.getElementById('btn-comprar-plaguicida');
+            const infoFumigacionEl = document.getElementById('info-fumigacion');
+            const overlayFin = document.getElementById('overlay-fin');
+            const tituloFin = document.getElementById('titulo-fin');
+            const puntajeFinalEl = document.getElementById('puntaje-final');
+            const btnReiniciar = document.getElementById('btn-reiniciar');
+            const canvasDash = document.getElementById('canvas-satelite-dashboard');
+            const ctxDash = canvasDash.getContext('2d');
+            const canvasOculto = document.getElementById('canvas-satelite-oculto');
+            const ctxOculto = canvasOculto.getContext('2d');
+            const ultimaActualizacionSat = document.getElementById('ultima-actualizacion-satelite');
+
+            // ============================================================
+            //  INICIALIZACIÓN DEL MAPA LEAFLET
+            // ============================================================
+            const mapa = L.map('mapa', {
+                center: [-33.5, -61.5],
+                zoom: 12,
+                zoomControl: true,
+                attributionControl: true
+            });
+
+            // Capa base OpenStreetMap (sin API key)
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(mapa);
+
+            // ============================================================
+            //  DEFINICIÓN DE CAMPOS DE CULTIVO (polígonos)
+            // ============================================================
+            // Cada campo tiene: polígono Leaflet, nombre, salud (0-100)
+            const definicionesCampos = [{
+                nombre: 'Campo Norte Grande',
+                coords: [
+                    [-33.46, -61.53],
+                    [-33.46, -61.48],
+                    [-33.49, -61.47],
+                    [-33.50, -61.52],
+                    [-33.48, -61.54]
+                ],
+                color: '#4caf50'
+            }, {
+                nombre: 'Campo Noreste',
+                coords: [
+                    [-33.45, -61.44],
+                    [-33.45, -61.40],
+                    [-33.48, -61.39],
+                    [-33.49, -61.43],
+                    [-33.47, -61.45]
+                ],
+                color: '#66bb6a'
+            }, {
+                nombre: 'Campo Central',
+                coords: [
+                    [-33.50, -61.51],
+                    [-33.50, -61.47],
+                    [-33.53, -61.46],
+                    [-33.54, -61.50],
+                    [-33.52, -61.53]
+                ],
+                color: '#43a047'
+            }, {
+                nombre: 'Campo Sur',
+                coords: [
+                    [-33.54, -61.52],
+                    [-33.53, -61.47],
+                    [-33.57, -61.46],
+                    [-33.58, -61.51],
+                    [-33.56, -61.54]
+                ],
+                color: '#388e3c'
+            }, {
+                nombre: 'Campo Oeste',
+                coords: [
+                    [-33.49, -61.57],
+                    [-33.48, -61.53],
+                    [-33.51, -61.52],
+                    [-33.52, -61.56],
+                    [-33.50, -61.58]
+                ],
+                color: '#2e7d32'
+            }];
+
+            // Array de objetos de campos
+            const campos = definicionesCampos.map(def => {
+                const poligono = L.polygon(def.coords, {
+                    color: def.color,
+                    fillColor: def.color,
+                    fillOpacity: 0.35,
+                    weight: 2,
+                    className: 'campo-cultivo'
+                }).addTo(mapa);
+                poligono.bindPopup(`<b>${def.nombre}</b><br>Salud: <span class="salud-campo">100%</span>`);
+                return {
+                    nombre: def.nombre,
+                    poligono: poligono,
+                    salud: 100, // 0 = destruido, 100 = óptimo
+                    colorBase: def.color,
+                    coords: def.coords
+                };
+            });
+
+            // ============================================================
+            //  DEFINICIÓN DE ESTACIONES METEOROLÓGICAS
+            // ============================================================
+            const definicionesEstaciones = [
+                { nombre: 'Estación Norte', lat: -33.45, lng: -61.50 },
+                { nombre: 'Estación Centro', lat: -33.505, lng: -61.50 },
+                { nombre: 'Estación Sur', lat: -33.56, lng: -61.50 }
+            ];
+
+            // Icono personalizado para estaciones
+            const iconoEstacion = L.divIcon({
+                className: 'icono-estacion',
+                html: '<div style="background:#1a6fc4;color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.5);font-weight:bold;">⛅</div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+                popupAnchor: [0, -16]
+            });
+
+            // Crear objetos de estaciones
+            const estaciones = definicionesEstaciones.map(def => {
+                const marcador = L.marker([def.lat, def.lng], { icon: iconoEstacion }).addTo(mapa);
+                marcador.bindPopup(`<b>${def.nombre}</b>`);
+                return {
+                    nombre: def.nombre,
+                    lat: def.lat,
+                    lng: def.lng,
+                    marcador: marcador,
+                    // Valores meteorológicos actuales
+                    temperatura: 22,
+                    humedadRelativa: 60,
+                    humedadSuelo: 50,
+                    probPrecipitacion: 15,
+                    // Historial de temperaturas para ET (últimas 24h)
+                    historialTemp: [], // [{hora, temp}]
+                    // Para saber si hubo lluvia reciente
+                    lloviendo: false,
+                    cantidadLluvia: 0
+                };
+            });
+
+            // ============================================================
+            //  VARIABLES DE ESTADO DEL JUEGO
+            // ============================================================
+            const estadoJuego = {
+                hora: 0, // 0-23 (hora del juego)
+                dia: 1, // 1-30
+                pausado: false,
+                gameOver: false,
+                victoria: false,
+                puntuacion: 0,
+                presupuesto: 1000,
+                plaguicida: 50, // litros
+                contadorHorasParaSatelite: 0, // cada 6h se genera imagen automática
+                contadorHorasPlaga: 0, // horas consecutivas con condiciones
+                plagaActiva: false,
+                enjambrePresente: false,
+                enjambreLayer: null, // círculo/polígono de la plaga en el mapa
+                enjambrePosicion: null, // {lat, lng}
+                enjambreObjetivo: null, // índice del campo objetivo
+                enjambreRadio: 800, // metros de influencia
+                horasDesdeUltimaFumigacion: -1, // -1 = sin fumigación pendiente
+                fumigacionPendiente: false,
+                fumigacionEfectividad: 0.9,
+                fumigacionPoligono: null,
+                poligonoFumigacionActual: null, // polígono dibujado por el usuario (Leaflet layer)
+                alarmaSonando: false,
+                intervaloAlarma: null,
+                audioCtx: null
+            };
+
+            // ============================================================
+            //  GRUPO DE CAPAS PARA DIBUJO (Leaflet.Draw)
+            // ============================================================
+            const capasDibujo = new L.FeatureGroup();
+            mapa.addLayer(capasDibujo);
+
+            // Control de dibujo
+            const drawControl = new L.Control.Draw({
+                position: 'topleft',
+                draw: {
+                    polygon: {
+                        allowIntersection: false,
+                        showArea: true,
+                        shapeOptions: {
+                            color: '#ff6600',
+                            fillColor: '#ff8800',
+                            fillOpacity: 0.3,
+                            weight: 3
+                        },
+                        metric: true,
+                        feet: false
+                    },
+                    rectangle: {
+                        shapeOptions: {
+                            color: '#ff6600',
+                            fillColor: '#ff8800',
+                            fillOpacity: 0.3,
+                            weight: 3
+                        },
+                        metric: true,
+                        feet: false
+                    },
+                    circle: false,
+                    marker: false,
+                    polyline: false,
+                    circlemarker: false
+                },
+                edit: {
+                    featureGroup: capasDibujo,
+                    remove: true
+                }
+            });
+            mapa.addControl(drawControl);
+
+            // Evento: se crea un polígono dibujado
+            mapa.on('draw:created', function(evento) {
+                const capa = evento.layer;
+                capasDibujo.clearLayers(); // Solo un área de fumigación a la vez
+                capasDibujo.addLayer(capa);
+                estadoJuego.poligonoFumigacionActual = capa;
+                btnFumigar.disabled = false;
+                infoFumigacionEl.textContent = '✅ Área de fumigación lista. Presiona "Aplicar Plaguicida".';
+                infoFumigacionEl.style.color = '#ffaa44';
+            });
+
+            // Evento: se borra el polígono
+            mapa.on('draw:deleted', function() {
+                estadoJuego.poligonoFumigacionActual = null;
+                btnFumigar.disabled = true;
+                infoFumigacionEl.textContent = 'Dibuja un polígono en el mapa para fumigar';
+                infoFumigacionEl.style.color = '';
+            });
+
+            // ============================================================
+            //  OVERLAY DE IMAGEN SATELITAL
+            // ============================================================
+            let sateliteOverlay = null;
+            // Calcular bounds que cubran todos los campos
+            const boundsSatelite = (() => {
+                let todasLasCoords = [];
+                campos.forEach(c => todasLasCoords = todasLasCoords.concat(c.coords));
+                return L.latLngBounds(todasLasCoords).pad(0.03);
+            })();
+
+            // ============================================================
+            //  FUNCIONES DE AUDIO (Web Audio API)
+            // ============================================================
+            function iniciarAudioContext() {
+                if (!estadoJuego.audioCtx) {
+                    estadoJuego.audioCtx = new(window.AudioContext || window.webkitAudioContext)();
+                }
+                // Reanudar si está suspendido (política de autoplay)
+                if (estadoJuego.audioCtx.state === 'suspended') {
+                    estadoJuego.audioCtx.resume();
+                }
+            }
+
+            function reproducirBeep() {
+                if (!estadoJuego.audioCtx) return;
+                try {
+                    const osc = estadoJuego.audioCtx.createOscillator();
+                    const gain = estadoJuego.audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(estadoJuego.audioCtx.destination);
+                    osc.frequency.value = 800;
+                    osc.type = 'square';
+                    gain.gain.value = 0.25;
+                    osc.start(estadoJuego.audioCtx.currentTime);
+                    osc.stop(estadoJuego.audioCtx.currentTime + 0.35);
+                } catch (e) {
+                    // Silencioso en caso de error
+                }
+            }
+
+            function iniciarAlarma() {
+                if (estadoJuego.alarmaSonando) return;
+                estadoJuego.alarmaSonando = true;
+                iniciarAudioContext();
+                reproducirBeep();
+                estadoJuego.intervaloAlarma = setInterval(() => {
+                    reproducirBeep();
+                }, 1400);
+                dashboard.classList.add('alarma-activa');
+            }
+
+            function detenerAlarma() {
+                estadoJuego.alarmaSonando = false;
+                if (estadoJuego.intervaloAlarma) {
+                    clearInterval(estadoJuego.intervaloAlarma);
+                    estadoJuego.intervaloAlarma = null;
+                }
+                dashboard.classList.remove('alarma-activa');
+            }
+
+            // ============================================================
+            //  FUNCIONES DE CÁLCULO
+            // ============================================================
+            /** Devuelve la temperatura simulada para una hora dada (0-23) */
+            function calcularTemperatura(hora, estacionIndex) {
+                // Ciclo sinusoidal: máximo a las 14:00, mínimo a las 2:00
+                const tempMedia = 22 + estacionIndex * 1.5; // 22, 23.5, 25
+                const amplitud = 8 + Math.random() * 3;
+                const tempBase = tempMedia + amplitud * Math.sin(2 * Math.PI * (hora - 14) / 24);
+                // Ruido aleatorio suave
+                const ruido = (Math.random() - 0.5) * 3;
+                return Math.round(Math.max(8, Math.min(36, tempBase + ruido)) * 10) / 10;
+            }
+
+            /** Calcula humedad relativa (inversa a temperatura) */
+            function calcularHumedadRelativa(temperatura) {
+                const base = 90 - (temperatura - 10) * 2.2;
+                const ruido = (Math.random() - 0.5) * 10;
+                return Math.round(Math.max(30, Math.min(95, base + ruido)));
+            }
+
+            /** Calcula ET₀ simplificado (mm/día) basado en temp máx, mín y HR */
+            function calcularET0(tempMax, tempMin, humedadMedia) {
+                // Fórmula de Hargreaves simplificada
+                const tempMedia = (tempMax + tempMin) / 2;
+                const diff = Math.max(1, tempMax - tempMin);
+                const et0 = 0.0023 * (tempMedia + 17.8) * Math.sqrt(diff) * 0.408;
+                // Ajuste por humedad
+                const factorHumedad = 1 + (60 - humedadMedia) / 100;
+                return Math.max(0.5, et0 * factorHumedad * 5); // Escala ficticia para el juego
+            }
+
+            /** Calcula el área de un polígono Leaflet en hectáreas (aproximado) */
+            function calcularAreaPoligonoHa(layer) {
+                let latLngs;
+                if (layer.getLatLngs) {
+                    latLngs = layer.getLatLngs();
+                    // Puede ser un array anidado
+                    if (Array.isArray(latLngs[0]) && Array.isArray(latLngs[0][0])) {
+                        latLngs = latLngs[0]; // Primer anillo
+                    }
+                } else {
+                    return 50; // Valor por defecto
+                }
+                if (latLngs.length < 3) return 30;
+
+                // Proyectar a coordenadas planas (Web Mercator)
+                const puntosProyectados = latLngs.map(ll => {
+                    const punto = mapa.latLngToContainerPoint(L.latLng(ll.lat || ll[0], ll.lng || ll[1]));
+                    return { x: punto.x, y: punto.y };
+                });
+
+                // Fórmula de Shoelace en píxeles
+                let areaPx = 0;
+                const n = puntosProyectados.length;
+                for (let i = 0; i < n; i++) {
+                    const j = (i + 1) % n;
+                    areaPx += puntosProyectados[i].x * puntosProyectados[j].y;
+                    areaPx -= puntosProyectados[j].x * puntosProyectados[i].y;
+                }
+                areaPx = Math.abs(areaPx) / 2;
+
+                // Convertir píxeles a metros
+                const centro = mapa.getCenter();
+                const pCentro = mapa.latLngToContainerPoint(centro);
+                const pDesplazado = mapa.latLngToContainerPoint([centro.lat, centro.lng + 0.001]);
+                const pxPorGradoLng = Math.abs(pDesplazado.x - pCentro.x) / 0.001;
+                const metrosPorGradoLng = 111320 * Math.cos(centro.lat * Math.PI / 180);
+                const metrosPorPixel = metrosPorGradoLng / Math.max(1, pxPorGradoLng);
+                const areaM2 = areaPx * metrosPorPixel * metrosPorPixel;
+                const areaHa = areaM2 / 10000;
+                return Math.max(5, Math.round(areaHa));
+            }
+
+            /** Verifica si un punto (lat, lng) está dentro de un polígono Leaflet */
+            function puntoEnPoligono(lat, lng, poligono) {
+                const punto = L.latLng(lat, lng);
+                // Usamos el método de Leaflet para saber si está dentro del bounds primero
+                const bounds = poligono.getBounds();
+                if (!bounds.contains(punto)) return false;
+                // Verificación más precisa con ray-casting
+                const latLngs = poligono.getLatLngs()[0];
+                let dentro = false;
+                const x = lng;
+                const y = lat;
+                const n = latLngs.length;
+                for (let i = 0, j = n - 1; i < n; j = i++) {
+                    const xi = latLngs[i].lng;
+                    const yi = latLngs[i].lat;
+                    const xj = latLngs[j].lng;
+                    const yj = latLngs[j].lat;
+                    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
+                        dentro = !dentro;
+                    }
+                }
+                return dentro;
+            }
+
+            // ============================================================
+            //  GENERACIÓN DE IMAGEN SATELITAL (matriz NDVI)
+            // ============================================================
+            function generarImagenSatelital() {
+                const ancho = canvasOculto.width; // 80
+                const alto = canvasOculto.height; // 80
+                const bounds = boundsSatelite;
+                const sur = bounds.getSouth();
+                const norte = bounds.getNorth();
+                const oeste = bounds.getWest();
+                const este = bounds.getEast();
+                const rangoLat = norte - sur;
+                const rangoLng = este - oeste;
+
+                // Crear ImageData
+                const imageData = ctxOculto.createImageData(ancho, alto);
+                const datos = imageData.data;
+
+                // Para cada píxel, determinar si está dentro de un campo y su salud
+                for (let fila = 0; fila < alto; fila++) {
+                    for (let col = 0; col < ancho; col++) {
+                        const lat = norte - (fila / alto) * rangoLat;
+                        const lng = oeste + (col / ancho) * rangoLng;
+                        let saludPixel = 15; // Suelo desnudo base (marrón/verde oscuro)
+                        let enCampo = false;
+
+                        // Verificar en qué campo está (si es que está en alguno)
+                        for (const campo of campos) {
+                            if (puntoEnPoligono(lat, lng, campo.poligono)) {
+                                saludPixel = campo.salud;
+                                enCampo = true;
+                                break;
+                            }
+                        }
+                        // Si no está en un campo pero está cerca, puede tener valor intermedio
+                        if (!enCampo) {
+                            // Verificar cercanía a campos (buffer)
+                            for (const campo of campos) {
+                                const centro = campo.poligono.getBounds().getCenter();
+                                const dist = Math.sqrt((lat - centro.lat) ** 2 + (lng - centro.lng) ** 2);
+                                if (dist < 0.008) {
+                                    saludPixel = Math.max(15, campo.salud * (1 - dist / 0.008) * 0.6);
+                                    break;
+                                }
+                            }
+                        }
+
+                        // Mapear salud (0-100) a color: marrón(0) -> verde intenso(100)
+                        const indice = saludPixel / 100;
+                        const r = Math.round(139 - indice * 100); // 139 -> 39
+                        const g = Math.round(90 + indice * 140); // 90 -> 230
+                        const b = Math.round(30 + indice * 30); // 30 -> 60
+                        const alpha = 255;
+
+                        const idx = (fila * ancho + col) * 4;
+                        datos[idx] = r;
+                        datos[idx + 1] = g;
+                        datos[idx + 2] = b;
+                        datos[idx + 3] = alpha;
+                    }
+                }
+                ctxOculto.putImageData(imageData, 0, 0);
+
+                // Actualizar overlay en el mapa
+                const dataUrl = canvasOculto.toDataURL('image/png');
+                if (sateliteOverlay) {
+                    sateliteOverlay.setUrl(dataUrl);
+                } else {
+                    sateliteOverlay = L.imageOverlay(dataUrl, boundsSatelite, {
+                        opacity: 0.45,
+                        className: 'overlay-satelital'
+                    }).addTo(mapa);
+                    sateliteOverlay.bringToBack();
+                    // Asegurar que los campos estén sobre el overlay
+                    campos.forEach(c => c.poligono.bringToFront());
+                    if (estadoJuego.enjambreLayer) estadoJuego.enjambreLayer.bringToFront();
+                }
+
+                // Actualizar canvas del dashboard (150x150)
+                const img = new Image();
+                img.onload = function() {
+                    ctxDash.clearRect(0, 0, 150, 150);
+                    ctxDash.drawImage(img, 0, 0, 150, 150);
+                };
+                img.src = dataUrl;
+
+                // Actualizar timestamp
+                const ahora = new Date();
+                ultimaActualizacionSat.textContent =
+                    `Última: Día ${estadoJuego.dia} - ${String(estadoJuego.hora).padStart(2, '0')}:00`;
+            }
+
+            // ============================================================
+            //  ACTUALIZACIÓN DE ESTACIONES METEOROLÓGICAS
+            // ============================================================
+            function actualizarEstaciones() {
+                estaciones.forEach((est, idx) => {
+                    // Temperatura
+                    est.temperatura = calcularTemperatura(estadoJuego.hora, idx);
+                    // Guardar en historial (últimas 24h)
+                    est.historialTemp.push({ hora: estadoJuego.hora, dia: estadoJuego.dia, temp: est
+                            .temperatura });
+                    // Mantener solo últimas 24 entradas
+                    if (est.historialTemp.length > 24) est.historialTemp.shift();
+
+                    // Humedad relativa
+                    est.humedadRelativa = calcularHumedadRelativa(est.temperatura);
+
+                    // Probabilidad de precipitación (cada 6 horas)
+                    if (estadoJuego.hora % 6 === 0 && estadoJuego.contadorHorasParaSatelite % 6 === 0) {
+                        est.probPrecipitacion = Math.round(Math.random() * 100);
+                    }
+                    // Si la probabilidad supera 70%, hay lluvia
+                    if (est.probPrecipitacion > 70 && Math.random() < 0.7) {
+                        est.lloviendo = true;
+                        est.cantidadLluvia = Math.round((Math.random() * 15 + 5) * 10) / 10; // 5-20 mm
+                        est.humedadSuelo = Math.min(100, est.humedadSuelo + est.cantidadLluvia * 1.5);
+                    } else {
+                        est.lloviendo = false;
+                        est.cantidadLluvia = 0;
+                    }
+
+                    // Humedad del suelo: disminuye por ET, aumenta con lluvia
+                    const etEstimada = calcularET0(
+                        Math.max(...est.historialTemp.map(h => h.temp)),
+                        Math.min(...est.historialTemp.map(h => h.temp)),
+                        est.humedadRelativa
+                    );
+                    const perdidaSuelo = etEstimada * 0.08; // Factor de secado
+                    est.humedadSuelo = Math.max(5, Math.min(100, est.humedadSuelo - perdidaSuelo +
+                        (est.lloviendo ? est.cantidadLluvia * 1.5 : 0)));
+                    est.humedadSuelo = Math.round(est.humedadSuelo * 10) / 10;
+                });
+            }
+
+            // ============================================================
+            //  CÁLCULO DE EVAPOTRANSPIRACIÓN PROMEDIO
+            // ============================================================
+            function calcularETPromedio() {
+                let etTotal = 0;
+                estaciones.forEach(est => {
+                    const temps = est.historialTemp.map(h => h.temp);
+                    const tempMax = temps.length > 0 ? Math.max(...temps) : est.temperatura;
+                    const tempMin = temps.length > 0 ? Math.min(...temps) : est.temperatura - 5;
+                    const et0 = calcularET0(tempMax, tempMin, est.humedadRelativa);
+                    // ET real = ET0 * (NDVI_promedio / 100) * factor_suelo
+                    const saludPromedio = campos.reduce((s, c) => s + c.salud, 0) / Math.max(1, campos.length);
+                    const factorSuelo = est.humedadSuelo / 100;
+                    const etReal = et0 * (saludPromedio / 100) * factorSuelo;
+                    etTotal += etReal;
+                });
+                return Math.round((etTotal / estaciones.length) * 100) / 100;
+            }
+
+            // ============================================================
+            //  VERIFICACIÓN DE CONDICIONES PARA ACTIVACIÓN DE PLAGA
+            // ============================================================
+            function verificarCondicionesPlaga() {
+                if (estadoJuego.plagaActiva && estadoJuego.enjambrePresente) return; // Ya activa
+
+                const etPromedio = calcularETPromedio();
+                let estacionesConCondiciones = 0;
+
+                estaciones.forEach(est => {
+                    const cumpleTemp = est.temperatura > 28;
+                    const cumpleHR = est.humedadRelativa >= 40 && est.humedadRelativa <= 70;
+                    const cumpleSuelo = est.humedadSuelo > 30;
+                    const cumpleET = etPromedio > 5;
+
+                    if (cumpleTemp && cumpleHR && cumpleSuelo && cumpleET) {
+                        estacionesConCondiciones++;
+                    }
+                });
+
+                // Necesitamos al menos 2 estaciones con condiciones
+                if (estacionesConCondiciones >= 2) {
+                    estadoJuego.contadorHorasPlaga++;
+                    infoCondicionesEl.textContent =
+                        `⏳ Condiciones cumplidas: ${estadoJuego.contadorHorasPlaga}h / 18h (${estacionesConCondiciones} estaciones)`;
+                    infoCondicionesEl.style.color = '#e8a840';
+                } else {
+                    estadoJuego.contadorHorasPlaga = Math.max(0, estadoJuego.contadorHorasPlaga - 1);
+                    infoCondicionesEl.textContent = 'Condiciones no alcanzadas';
+                    infoCondicionesEl.style.color = '';
+                }
+
+                // Activar plaga tras 18 horas consecutivas
+                if (estadoJuego.contadorHorasPlaga >= 18 && !estadoJuego.plagaActiva) {
+                    activarPlaga();
+                }
+            }
+
+            function activarPlaga() {
+                estadoJuego.plagaActiva = true;
+                estadoJuego.enjambrePresente = true;
+                estadoJuego.contadorHorasPlaga = 18;
+
+                // Posicionar el enjambre en una ubicación aleatoria cerca de los campos
+                const todosLosCentros = campos.map(c => c.poligono.getBounds().getCenter());
+                const centroRandom = todosLosCentros[Math.floor(Math.random() * todosLosCentros.length)];
+                const offsetLat = (Math.random() - 0.5) * 0.03;
+                const offsetLng = (Math.random() - 0.5) * 0.03;
+                estadoJuego.enjambrePosicion = {
+                    lat: centroRandom.lat + offsetLat,
+                    lng: centroRandom.lng + offsetLng
+                };
+
+                // Encontrar el campo más cercano como objetivo
+                let minDist = Infinity;
+                let objetivoIdx = 0;
+                campos.forEach((campo, idx) => {
+                    const centro = campo.poligono.getBounds().getCenter();
+                    const dist = Math.sqrt(
+                        (estadoJuego.enjambrePosicion.lat - centro.lat) ** 2 +
+                        (estadoJuego.enjambrePosicion.lng - centro.lng) ** 2
+                    );
+                    if (dist < minDist) {
+                        minDist = dist;
+                        objetivoIdx = idx;
+                    }
+                });
+                estadoJuego.enjambreObjetivo = objetivoIdx;
+
+                // Crear capa visual del enjambre (círculo rojo semitransparente)
+                if (estadoJuego.enjambreLayer) {
+                    mapa.removeLayer(estadoJuego.enjambreLayer);
+                }
+                estadoJuego.enjambreLayer = L.circle(
+                    [estadoJuego.enjambrePosicion.lat, estadoJuego.enjambrePosicion.lng], {
+                        radius: estadoJuego.enjambreRadio,
+                        color: '#e63946',
+                        fillColor: '#e63946',
+                        fillOpacity: 0.4,
+                        weight: 2,
+                        className: 'enjambre-tucura'
+                    }
+                ).addTo(mapa);
+                estadoJuego.enjambreLayer.bindPopup('🦗 <b>Enjambre de Tucura</b><br>¡Plaga activa!');
+
+                // Iniciar alarma
+                iniciarAlarma();
+                actualizarEstadoPlagaUI();
+            }
+
+            function desactivarPlaga() {
+                estadoJuego.plagaActiva = false;
+                estadoJuego.enjambrePresente = false;
+                estadoJuego.contadorHorasPlaga = 0;
+                if (estadoJuego.enjambreLayer) {
+                    mapa.removeLayer(estadoJuego.enjambreLayer);
+                    estadoJuego.enjambreLayer = null;
+                }
+                estadoJuego.enjambrePosicion = null;
+                estadoJuego.enjambreObjetivo = null;
+                detenerAlarma();
+                actualizarEstadoPlagaUI();
+                infoCondicionesEl.textContent = 'Condiciones no alcanzadas';
+                infoCondicionesEl.style.color = '';
+            }
+
+            function actualizarEstadoPlagaUI() {
+                if (estadoJuego.plagaActiva && estadoJuego.enjambrePresente) {
+                    estadoPlagaEl.textContent = '🚨 ALARMA ACTIVA - ¡Plaga de Tucura!';
+                    estadoPlagaEl.className = 'alerta';
+                } else if (estadoJuego.plagaActiva) {
+                    estadoPlagaEl.textContent = '⚠️ Riesgo alto - Plaga latente';
+                    estadoPlagaEl.className = 'alerta';
+                } else {
+                    estadoPlagaEl.textContent = '✅ Inactiva - Monitoreando';
+                    estadoPlagaEl.className = 'inactivo';
+                }
+            }
+
+            // ============================================================
+            //  MOVIMIENTO Y DAÑO DE LA PLAGA
+            // ============================================================
+            function moverPlaga() {
+                if (!estadoJuego.enjambrePresente || !estadoJuego.enjambreLayer) return;
+                if (!estadoJuego.enjambreObjetivo && estadoJuego.enjambreObjetivo !== 0) return;
+
+                const objetivo = campos[estadoJuego.enjambreObjetivo];
+                if (!objetivo || objetivo.salud <= 0) {
+                    // Buscar nuevo objetivo (campo con mayor salud)
+                    let maxSalud = 0;
+                    let nuevoObj = null;
+                    campos.forEach((c, idx) => {
+                        if (c.salud > maxSalud) {
+                            maxSalud = c.salud;
+                            nuevoObj = idx;
+                        }
+                    });
+                    if (nuevoObj !== null && maxSalud > 0) {
+                        estadoJuego.enjambreObjetivo = nuevoObj;
+                    } else {
+                        // No hay cultivos sanos, el enjambre deambula
+                        return;
+                    }
+                }
+
+                const obj = campos[estadoJuego.enjambreObjetivo];
+                const centroObj = obj.poligono.getBounds().getCenter();
+                const posActual = estadoJuego.enjambrePosicion;
+
+                // Mover hacia el objetivo (velocidad: ~0.003 grados por hora)
+                const dx = centroObj.lng - posActual.lng;
+                const dy = centroObj.lat - posActual.lat;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const paso = 0.0025; // grados por hora
+                if (dist > 0.001) {
+                    const factor = Math.min(1, paso / dist);
+                    posActual.lat += dy * factor;
+                    posActual.lng += dx * factor;
+                }
+
+                // Actualizar posición del círculo
+                estadoJuego.enjambreLayer.setLatLng([posActual.lat, posActual.lng]);
+
+                // Cada 2 horas: dañar cultivos dentro del radio
+                if (estadoJuego.hora % 2 === 0 && estadoJuego.contadorHorasParaSatelite % 2 === 0) {
+                    daniarCultivosCercanos(posActual, estadoJuego.enjambreRadio / 111000); // Convertir metros a grados approx
+                }
+            }
+
+            function daniarCultivosCercanos(posEnjambre, radioGrados) {
+                campos.forEach(campo => {
+                    if (campo.salud <= 0) return;
+                    const centro = campo.poligono.getBounds().getCenter();
+                    const dist = Math.sqrt(
+                        (posEnjambre.lat - centro.lat) ** 2 + (posEnjambre.lng - centro.lng) ** 2
+                    );
+                    if (dist < radioGrados * 1.5) {
+                        // Reducir salud 20%
+                        campo.salud = Math.max(0, campo.salud - 20);
+                        actualizarColorCampo(campo);
+                        if (campo.salud <= 0) {
+                            campo.poligono.setStyle({ fillColor: '#5c3a1e', color: '#8b5a2b' });
+                            campo.poligono.bindPopup(`<b>${campo.nombre}</b><br>💀 DESTRUIDO`);
+                        }
+                    }
+                });
+                actualizarPuntuacion();
+            }
+
+            function actualizarColorCampo(campo) {
+                const salud = campo.salud;
+                // Interpolar entre marrón (0) y verde (100)
+                const r = Math.round(139 - salud * 1.0);
+                const g = Math.round(90 + salud * 1.4);
+                const b = Math.round(30 + salud * 0.3);
+                const color = `rgb(${r},${g},${b})`;
+                campo.poligono.setStyle({ fillColor: color, color: color });
+                campo.poligono.bindPopup(
+                    `<b>${campo.nombre}</b><br>Salud: <span style="color:${color}">${Math.round(salud)}%</span>`);
+            }
+
+            // ============================================================
+            //  APLICACIÓN DE PLAGUICIDA
+            // ============================================================
+            function aplicarPlaguicida() {
+                if (!estadoJuego.poligonoFumigacionActual) return;
+                if (estadoJuego.fumigacionPendiente) {
+                    infoFumigacionEl.textContent = '⏳ Ya hay una fumigación en curso. Espera 3 horas.';
+                    infoFumigacionEl.style.color = '#ffaa44';
+                    return;
+                }
+
+                const poligono = estadoJuego.poligonoFumigacionActual;
+                const areaHa = calcularAreaPoligonoHa(poligono);
+                const litrosNecesarios = Math.ceil(areaHa / 10); // 1 litro por cada 10 ha
+                const costoMonetario = areaHa * 2; // $2 por hectárea
+
+                if (estadoJuego.plaguicida < litrosNecesarios) {
+                    infoFumigacionEl.textContent = `❌ Plaguicida insuficiente. Necesitas ${litrosNecesarios}L (tienes ${estadoJuego.plaguicida}L).`;
+                    infoFumigacionEl.style.color = '#ff6b6b';
+                    return;
+                }
+                if (estadoJuego.presupuesto < costoMonetario) {
+                    infoFumigacionEl.textContent = `❌ Presupuesto insuficiente. Cuesta $${costoMonetario}.`;
+                    infoFumigacionEl.style.color = '#ff6b6b';
+                    return;
+                }
+
+                // Descontar recursos
+                estadoJuego.plaguicida -= litrosNecesarios;
+                estadoJuego.presupuesto -= costoMonetario;
+
+                // Registrar fumigación pendiente (efectividad se determina en 3 horas)
+                estadoJuego.fumigacionPendiente = true;
+                estadoJuego.horasDesdeUltimaFumigacion = 0;
+                estadoJuego.fumigacionPoligono = poligono;
+                estadoJuego.fumigacionEfectividad = 0.9; // Asumimos que no lloverá
+
+                infoFumigacionEl.textContent =
+                    `⏳ Fumigación en curso (${litrosNecesarios}L usados). Efectividad en 3h...`;
+                infoFumigacionEl.style.color = '#ffcc44';
+
+                // Limpiar polígono dibujado
+                capasDibujo.clearLayers();
+                estadoJuego.poligonoFumigacionActual = null;
+                btnFumigar.disabled = true;
+
+                actualizarUI();
+            }
+
+            function resolverFumigacionPendiente() {
+                if (!estadoJuego.fumigacionPendiente) return;
+
+                estadoJuego.horasDesdeUltimaFumigacion++;
+
+                // Verificar si llovió durante las 3 horas
+                const llovioDurante = estaciones.some(est => est.lloviendo && est.cantidadLluvia > 0);
+                if (llovioDurante) {
+                    estadoJuego.fumigacionEfectividad = 0.3; // Efectividad reducida
+                }
+
+                if (estadoJuego.horasDesdeUltimaFumigacion >= 3) {
+                    // Aplicar efecto
+                    const efectividad = estadoJuego.fumigacionEfectividad;
+                    const poligono = estadoJuego.fumigacionPoligono;
+
+                    if (estadoJuego.enjambrePresente && estadoJuego.enjambreLayer && poligono) {
+                        // Verificar si el enjambre está dentro o cerca del polígono
+                        const posEnjambre = estadoJuego.enjambrePosicion;
+                        const puntoEnjambre = L.latLng(posEnjambre.lat, posEnjambre.lng);
+                        let enjambreEnArea = false;
+
+                        if (poligono.getBounds().contains(puntoEnjambre)) {
+                            enjambreEnArea = true;
+                        }
+                        // También verificar si el círculo del enjambre intersecta
+                        if (!enjambreEnArea && poligono.getBounds().intersects(
+                                estadoJuego.enjambreLayer.getBounds())) {
+                            enjambreEnArea = true;
+                        }
+
+                        if (enjambreEnArea) {
+                            if (efectividad >= 0.8) {
+                                // Alta efectividad: eliminar enjambre
+                                desactivarPlaga();
+                                infoFumigacionEl.textContent =
+                                    '✅ ¡Fumigación exitosa! Plaga eliminada (efectividad 90%).';
+                                infoFumigacionEl.style.color = '#6db33f';
+                            } else {
+                                // Baja efectividad: reducir enjambre (se encoge)
+                                estadoJuego.enjambreRadio = Math.max(200, estadoJuego.enjambreRadio * 0.5);
+                                estadoJuego.enjambreLayer.setRadius(estadoJuego.enjambreRadio);
+                                infoFumigacionEl.textContent =
+                                    '⚠️ Efectividad reducida (30%) por lluvia. El enjambre se redujo pero persiste.';
+                                infoFumigacionEl.style.color = '#e8a840';
+                                // La plaga sigue activa
+                            }
+                        } else {
+                            infoFumigacionEl.textContent =
+                                '⚠️ El enjambre no estaba en el área fumigada. Sin efecto.';
+                            infoFumigacionEl.style.color = '#e8a840';
+                        }
+                    } else {
+                        infoFumigacionEl.textContent = 'ℹ️ Fumigación completada. No hay enjambre activo.';
+                        infoFumigacionEl.style.color = '#aaa';
+                    }
+
+                    // Resetear
+                    estadoJuego.fumigacionPendiente = false;
+                    estadoJuego.horasDesdeUltimaFumigacion = -1;
+                    estadoJuego.fumigacionPoligono = null;
+                } else {
+                    infoFumigacionEl.textContent =
+                        `⏳ Fumigación pendiente... ${3 - estadoJuego.horasDesdeUltimaFumigacion}h restantes.`;
+                }
+            }
+
+            // ============================================================
+            //  ACTUALIZACIÓN DE PUNTUACIÓN Y SALUD GENERAL
+            // ============================================================
+            function actualizarPuntuacion() {
+                const saludPromedio = campos.reduce((s, c) => s + c.salud, 0) / campos.length;
+                estadoJuego.puntuacion = Math.round(saludPromedio * 100);
+            }
+
+            function obtenerSaludPromedio() {
+                return campos.reduce((s, c) => s + c.salud, 0) / campos.length;
+            }
+
+            // ============================================================
+            //  ACTUALIZACIÓN DE LA INTERFAZ (UI)
+            // ============================================================
+            function actualizarUI() {
+                // Reloj
+                diaJuegoEl.textContent = estadoJuego.dia;
+                horaJuegoEl.textContent = String(estadoJuego.hora).padStart(2, '0') + ':00';
+
+                // Estaciones
+                let htmlEstaciones = '';
+                estaciones.forEach(est => {
+                    htmlEstaciones += `
+                    <div class="estacion-mini">
+                        <div class="nombre-est">📍 ${est.nombre}</div>
+                        <div class="metrica temp">🌡️ Temp: <span>${est.temperatura.toFixed(1)} °C</span></div>
+                        <div class="metrica hr">💧 HR: <span>${est.humedadRelativa}%</span></div>
+                        <div class="metrica hs">🌱 H. Suelo: <span>${est.humedadSuelo.toFixed(1)}%</span></div>
+                        <div class="metrica pp">🌧️ Prob. Precip: <span>${est.probPrecipitacion}%</span></div>
+                        ${est.lloviendo ? '<div style="grid-column:1/-1;color:#6baed6;font-weight:700;">🌧️ ¡LLUVIA! (' + est.cantidadLluvia.toFixed(1) + ' mm)</div>' : ''}
+                    </div>`;
+                });
+                contenedorEstaciones.innerHTML = htmlEstaciones;
+
+                // ET promedio
+                const etProm = calcularETPromedio();
+                etPromedioEl.textContent = etProm.toFixed(2);
+
+                // Recursos
+                resPlaguicidaEl.textContent = estadoJuego.plaguicida + ' L';
+                resPresupuestoEl.textContent = '$' + estadoJuego.presupuesto;
+                resPuntuacionEl.textContent = estadoJuego.puntuacion;
+
+                // Barra de salud
+                const saludProm = obtenerSaludPromedio();
+                barraSaludEl.style.width = saludProm + '%';
+                porcentajeSaludEl.textContent = Math.round(saludProm) + '%';
+                // Color de la barra según salud
+                if (saludProm < 25) {
+                    barraSaludEl.style.background = 'linear-gradient(90deg, #8b0000, #c0392b)';
+                } else if (saludProm < 50) {
+                    barraSaludEl.style.background = 'linear-gradient(90deg, #c0392b, #e67e22, #f1c40f)';
+                } else if (saludProm < 75) {
+                    barraSaludEl.style.background = 'linear-gradient(90deg, #e67e22, #f1c40f, #7ecb4c)';
+                } else {
+                    barraSaludEl.style.background = 'linear-gradient(90deg, #f1c40f, #7ecb4c, #2ecc71)';
+                }
+
+                // Botón de fumigar
+                btnFumigar.disabled = !estadoJuego.poligonoFumigacionActual || estadoJuego.fumigacionPendiente;
+
+                // Botón de pausa
+                btnPausa.textContent = estadoJuego.pausado ? '▶️ Reanudar Simulación' : '⏸️ Pausar Simulación';
+            }
+
+            // ============================================================
+            //  VERIFICACIÓN DE FIN DEL JUEGO
+            // ============================================================
+            function verificarFinJuego() {
+                const saludProm = obtenerSaludPromedio();
+
+                // Game Over: salud promedio < 20%
+                if (saludProm < 20 && !estadoJuego.gameOver && !estadoJuego.victoria) {
+                    estadoJuego.gameOver = true;
+                    estadoJuego.pausado = true;
+                    detenerAlarma();
+                    tituloFin.textContent = '💀 GAME OVER';
+                    tituloFin.style.color = '#e63946';
+                    puntajeFinalEl.textContent = 'Puntuación final: ' + estadoJuego.puntuacion +
+                        ' | Día alcanzado: ' + estadoJuego.dia;
+                    overlayFin.classList.add('visible');
+                }
+
+                // Victoria: sobrevivir 30 días
+                if (estadoJuego.dia > 30 && !estadoJuego.gameOver && !estadoJuego.victoria) {
+                    estadoJuego.victoria = true;
+                    estadoJuego.pausado = true;
+                    detenerAlarma();
+                    tituloFin.textContent = '🏆 ¡VICTORIA!';
+                    tituloFin.style.color = '#f1c40f';
+                    puntajeFinalEl.textContent = 'Puntuación final: ' + estadoJuego.puntuacion +
+                        ' | Cultivos salvados: ' + Math.round(saludProm) + '%';
+                    overlayFin.classList.add('visible');
+                }
+            }
+
+            // ============================================================
+            //  RECARGA AUTOMÁTICA DE PLAGUICIDA (cada 24h)
+            // ============================================================
+            function recargarPlaguicida() {
+                if (estadoJuego.hora === 0) { // Al inicio de cada día
+                    estadoJuego.plaguicida += 20;
+                    infoFumigacionEl.textContent = '📦 Recarga automática: +20L de plaguicida.';
+                    infoFumigacionEl.style.color = '#6db33f';
+                    setTimeout(() => {
+                        if (infoFumigacionEl.textContent.includes('Recarga automática')) {
+                            infoFumigacionEl.textContent = 'Dibuja un polígono en el mapa para fumigar';
+                            infoFumigacionEl.style.color = '';
+                        }
+                    }, 3000);
+                }
+            }
+
+            // ============================================================
+            //  BUCLE PRINCIPAL (TICK) - Cada 1 segundo real = 1 hora simulada
+            // ============================================================
+            function tick() {
+                if (estadoJuego.pausado || estadoJuego.gameOver || estadoJuego.victoria) return;
+
+                // Avanzar hora
+                estadoJuego.hora++;
+                estadoJuego.contadorHorasParaSatelite++;
+
+                if (estadoJuego.hora >= 24) {
+                    estadoJuego.hora = 0;
+                    estadoJuego.dia++;
+                    recargarPlaguicida();
+                }
+
+                // Actualizar meteorología
+                actualizarEstaciones();
+
+                // Generar imagen satelital automática cada 6 horas
+                if (estadoJuego.contadorHorasParaSatelite >= 6) {
+                    estadoJuego.contadorHorasParaSatelite = 0;
+                    generarImagenSatelital();
+                }
+
+                // Verificar condiciones de plaga
+                verificarCondicionesPlaga();
+
+                // Mover plaga si está activa
+                if (estadoJuego.enjambrePresente) {
+                    moverPlaga();
+                }
+
+                // Resolver fumigación pendiente
+                if (estadoJuego.fumigacionPendiente) {
+                    resolverFumigacionPendiente();
+                }
+
+                // Actualizar puntuación
+                actualizarPuntuacion();
+
+                // Actualizar UI
+                actualizarUI();
+
+                // Verificar fin del juego
+                verificarFinJuego();
+
+                // Actualizar colores de campos según salud
+                campos.forEach(campo => {
+                    if (campo.salud > 0) {
+                        actualizarColorCampo(campo);
+                    }
+                });
+            }
+
+            // ============================================================
+            //  INICIALIZACIÓN DEL JUEGO
+            // ============================================================
+            function inicializarJuego() {
+                // Resetear estado
+                estadoJuego.hora = 0;
+                estadoJuego.dia = 1;
+                estadoJuego.pausado = false;
+                estadoJuego.gameOver = false;
+                estadoJuego.victoria = false;
+                estadoJuego.puntuacion = 0;
+                estadoJuego.presupuesto = 1000;
+                estadoJuego.plaguicida = 50;
+                estadoJuego.contadorHorasParaSatelite = 0;
+                estadoJuego.contadorHorasPlaga = 0;
+                estadoJuego.plagaActiva = false;
+                estadoJuego.enjambrePresente = false;
+                estadoJuego.fumigacionPendiente = false;
+                estadoJuego.horasDesdeUltimaFumigacion = -1;
+                estadoJuego.poligonoFumigacionActual = null;
+
+                // Resetear campos
+                campos.forEach(c => {
+                    c.salud = 100;
+                    c.poligono.setStyle({ fillColor: c.colorBase, color: c.colorBase, fillOpacity: 0.35 });
+                    c.poligono.bindPopup(`<b>${c.nombre}</b><br>Salud: 100%`);
+                });
+
+                // Resetear estaciones
+                estaciones.forEach(est => {
+                    est.historialTemp = [];
+                    est.temperatura = 22;
+                    est.humedadRelativa = 60;
+                    est.humedadSuelo = 50;
+                    est.probPrecipitacion = 15;
+                    est.lloviendo = false;
+                    est.cantidadLluvia = 0;
+                });
+
+                // Limpiar capas de dibujo
+                capasDibujo.clearLayers();
+                estadoJuego.poligonoFumigacionActual = null;
+                btnFumigar.disabled = true;
+
+                // Limpiar enjambre
+                if (estadoJuego.enjambreLayer) {
+                    mapa.removeLayer(estadoJuego.enjambreLayer);
+                    estadoJuego.enjambreLayer = null;
+                }
+
+                // Detener alarma
+                detenerAlarma();
+
+                // Ocultar overlay de fin
+                overlayFin.classList.remove('visible');
+
+                // Generar primera imagen satelital
+                generarImagenSatelital();
+
+                // Actualizar UI
+                actualizarUI();
+                actualizarEstadoPlagaUI();
+                infoFumigacionEl.textContent = 'Dibuja un polígono en el mapa para fumigar';
+                infoFumigacionEl.style.color = '';
+                infoCondicionesEl.textContent = 'Condiciones no alcanzadas';
+                infoCondicionesEl.style.color = '';
+            }
+
+            // ============================================================
+            //  EVENTOS DE BOTONES
+            // ============================================================
+            btnSatelite.addEventListener('click', () => {
+                if (estadoJuego.pausado && !estadoJuego.gameOver && !estadoJuego.victoria) {
+                    infoFumigacionEl.textContent = '⚠️ Reanuda la simulación primero.';
+                    infoFumigacionEl.style.color = '#ffaa44';
+                    return;
+                }
+                if (estadoJuego.presupuesto < 100) {
+                    infoFumigacionEl.textContent = '❌ Presupuesto insuficiente ($100 requeridos).';
+                    infoFumigacionEl.style.color = '#ff6b6b';
+                    return;
+                }
+                estadoJuego.presupuesto -= 100;
+                estadoJuego.contadorHorasParaSatelite = 0;
+                generarImagenSatelital();
+                infoFumigacionEl.textContent = '🛰️ Imagen satelital actualizada manualmente.';
+                infoFumigacionEl.style.color = '#6db33f';
+                actualizarUI();
+                setTimeout(() => {
+                    if (infoFumigacionEl.textContent.includes('Imagen satelital actualizada')) {
+                        infoFumigacionEl.textContent = 'Dibuja un polígono en el mapa para fumigar';
+                        infoFumigacionEl.style.color = '';
+                    }
+                }, 3000);
+            });
+
+            btnFumigar.addEventListener('click', () => {
+                if (estadoJuego.pausado) {
+                    infoFumigacionEl.textContent = '⚠️ Reanuda la simulación primero.';
+                    infoFumigacionEl.style.color = '#ffaa44';
+                    return;
+                }
+                iniciarAudioContext();
+                aplicarPlaguicida();
+                actualizarUI();
+            });
+
+            btnPausa.addEventListener('click', () => {
+                if (estadoJuego.gameOver || estadoJuego.victoria) return;
+                estadoJuego.pausado = !estadoJuego.pausado;
+                iniciarAudioContext();
+                if (estadoJuego.pausado) {
+                    detenerAlarma();
+                } else if (estadoJuego.plagaActiva && estadoJuego.enjambrePresente) {
+                    iniciarAlarma();
+                }
+                actualizarUI();
+            });
+
+            btnComprarPlaguicida.addEventListener('click', () => {
+                if (estadoJuego.presupuesto < 150) {
+                    infoFumigacionEl.textContent = '❌ Presupuesto insuficiente ($150 requeridos para 10L).';
+                    infoFumigacionEl.style.color = '#ff6b6b';
+                    return;
+                }
+                estadoJuego.presupuesto -= 150;
+                estadoJuego.plaguicida += 10;
+                infoFumigacionEl.textContent = '🛒 Comprados 10L de plaguicida por $150.';
+                infoFumigacionEl.style.color = '#6db33f';
+                actualizarUI();
+                setTimeout(() => {
+                    if (infoFumigacionEl.textContent.includes('Comprados 10L')) {
+                        infoFumigacionEl.textContent = 'Dibuja un polígono en el mapa para fumigar';
+                        infoFumigacionEl.style.color = '';
+                    }
+                }, 3000);
+            });
+
+            btnReiniciar.addEventListener('click', () => {
+                inicializarJuego();
+            });
+
+            // ============================================================
+            //  INICIAR EL JUEGO
+            // ============================================================
+            inicializarJuego();
+
+            // Bucle principal: 1 segundo real = 1 hora simulada
+            setInterval(tick, 1000);
+
+            // Ajustar mapa al cargar (por si acaso)
+            setTimeout(() => {
+                mapa.invalidateSize();
+                if (sateliteOverlay) sateliteOverlay.bringToBack();
+                campos.forEach(c => c.poligono.bringToFront());
+                if (estadoJuego.enjambreLayer) estadoJuego.enjambreLayer.bringToFront();
+            }, 500);
+
+            // Mensaje inicial en consola
+            console.log('🦗 Simulador de Plaga de Tucura iniciado.');
+            console.log('🌾 Región agrícola argentina - Centro: -33.5, -61.5');
+            console.log('📋 Estaciones: Norte, Centro, Sur | Campos: 5');
+            console.log('⏱️ 1 segundo real = 1 hora simulada | 30 días para ganar');
+            console.log('🛰️ Imagen satelital cada 6h | 💨 Dibuja polígonos para fumigar');
+            console.log('⚠️ Condiciones para plaga: Temp>28°C, HR 40-70%, H.Suelo>30%, ET>5 (18h consecutivas, 2+ estaciones)');
+
+        })();
+    </script>
+</body>
+</html>
